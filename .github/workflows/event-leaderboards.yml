@@ -27,6 +27,7 @@ jobs:
           tests.test_event_query_retention
           tests.test_event_leaderboard_scanner
           tests.test_event_leaderboard_store
+          tests.test_builder_daily_stats
           tests.test_event_builder_scope
           tests.test_event_checkout_evidence
           tests.test_event_checkout_paging_cost

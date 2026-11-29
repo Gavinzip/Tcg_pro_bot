@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv
+from runtime.event_leaderboards.builder_daily_stats import BuilderDailyStatsHTTP
 
 from runtime.bbw_community_metrics import BbwCommunityMetrics
 from runtime.profile_data import normalize_wallet_address
@@ -53,6 +54,7 @@ _INFLIGHT_LOCK = threading.Lock()
 _INFLIGHT: dict[str, dict[str, Any]] = {}
 _PROFILE_WORKER = ProfileLookupWorker()
 _COMMUNITY_METRICS = BbwCommunityMetrics(os.environ)
+_BUILDER_STATS = BuilderDailyStatsHTTP()
 _EVENT_CONTROLLER = None
 _EVENT_CONTROLLER_LOCK = threading.Lock()
 
@@ -91,6 +93,8 @@ class ProfileApiHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if int(status) == 429 and "retryAfterSeconds" in payload:
+            self.send_header("Retry-After", str(payload["retryAfterSeconds"]))
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -142,6 +146,15 @@ class ProfileApiHandler(BaseHTTPRequestHandler):
                     "total_timeout_seconds": TOTAL_TIMEOUT_SECONDS,
                 },
             )
+            return
+        if path.endswith("/builder-daily-stats"):
+            if not _env_true(os.getenv("EVENT_LEADERBOARD_API_ENABLED"), False):
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+                return
+            result = _BUILDER_STATS.dispatch(path, parse_qs(parsed.query, keep_blank_values=True),
+                                            self.headers.get("Authorization", ""))
+            status, payload = result or (404, {"error": "not_found"})
+            self._send_json(status, payload)
             return
         if path.startswith("/v1/leaderboards/"):
             if not _env_true(os.getenv("EVENT_LEADERBOARD_API_ENABLED"), False):
